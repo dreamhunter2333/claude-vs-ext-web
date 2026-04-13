@@ -21,6 +21,8 @@ export interface Session {
   _pendingOutboundControl: Map<string, { resolve: (resp: any) => void; reject: (err: Error) => void }>;
   /** sessionId from claude.exe (used for reconnect matching) */
   resumeId?: string;
+  /** Timer for idle session cleanup after all WS disconnect */
+  idleTimer?: ReturnType<typeof setTimeout>;
 }
 
 export class SessionManager {
@@ -32,12 +34,9 @@ export class SessionManager {
     options?: { model?: string; permissionMode?: string; resume?: string; thinkingLevel?: string; initialWs?: WebSocket }
   ): Session {
     // Defensive: destroy stale session with same channelId to prevent orphan processes
-    const stale = this.sessions.get(channelId);
-    if (stale) {
+    if (this.sessions.has(channelId)) {
       console.log(`[session] destroying stale session channelId=${channelId} before creating new one`);
-      stale.process.kill();
-      stale.state = "closed";
-      this.sessions.delete(channelId);
+      this.destroySession(channelId);
     }
 
     const config = getConfig();
@@ -179,6 +178,13 @@ export class SessionManager {
           done: true,
         },
       });
+
+      // If no WS connections remain, clean up immediately instead of waiting for idle timer
+      // Guard with identity check: if channelId was reused for a new session, don't touch it
+      if (session.wsConnections.size === 0 && this.sessions.get(channelId) === session) {
+        this.clearIdleTimer(session);
+        this.sessions.delete(channelId);
+      }
     });
 
     proc.on("stderr", (line: string) => {
@@ -309,9 +315,29 @@ export class SessionManager {
   destroySession(channelId: string): void {
     const session = this.sessions.get(channelId);
     if (!session) return;
+    this.clearIdleTimer(session);
     session.process.kill();
     session.state = "closed";
     this.sessions.delete(channelId);
+  }
+
+  private startIdleTimer(session: Session): void {
+    this.clearIdleTimer(session);
+    const IDLE_TIMEOUT = 30 * 60 * 1000; // 30 minutes
+    console.log(`[session] starting idle timer for channelId=${session.channelId} (${IDLE_TIMEOUT / 60000}min)`);
+    session.idleTimer = setTimeout(() => {
+      // Guard: if channelId was reused for a new session, don't destroy it
+      if (this.sessions.get(session.channelId) !== session) return;
+      console.log(`[session] idle timeout reached, destroying channelId=${session.channelId}`);
+      this.destroySession(session.channelId);
+    }, IDLE_TIMEOUT);
+  }
+
+  private clearIdleTimer(session: Session): void {
+    if (session.idleTimer) {
+      clearTimeout(session.idleTimer);
+      session.idleTimer = undefined;
+    }
   }
 
   listSessions(): Array<{ channelId: string; projectPath: string; state: string }> {
@@ -506,15 +532,23 @@ export class SessionManager {
 
   attachWs(channelId: string, ws: WebSocket): void {
     const session = this.sessions.get(channelId);
-    if (session) {
-      session.wsConnections.add(ws);
-    }
+    if (!session) return;
+    this.clearIdleTimer(session);
+    session.wsConnections.add(ws);
   }
 
   detachWs(channelId: string, ws: WebSocket): void {
     const session = this.sessions.get(channelId);
-    if (session) {
-      session.wsConnections.delete(ws);
+    if (!session) return;
+    session.wsConnections.delete(ws);
+
+    if (session.wsConnections.size === 0) {
+      if (session.state === "closed") {
+        // Process already exited; remove stale session from map
+        this.sessions.delete(channelId);
+      } else {
+        this.startIdleTimer(session);
+      }
     }
   }
 
