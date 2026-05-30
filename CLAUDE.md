@@ -96,4 +96,4 @@ The shim.js also overrides `permissionMode` in every `launch_claude` message usi
 - Slash commands from `claudeConfig.commands` work when typed directly but do NOT appear in the `/` command menu autocomplete
 - Theme preference is persisted in `localStorage` under key `web-cc-theme`
 - TypeScript: ESM modules (`"type": "module"`), target ES2022, strict mode, `NodeNext` module resolution
-- Service Worker caches static assets; clear via DevTools or `navigator.serviceWorker.getRegistrations()` + `caches.delete()` when testing shim.js changes
+- Service Worker (`sw.js`) only caches a fixed `SHELL_ASSETS` list (css/logo/clawd) — it does NOT intercept `/static/shim.js` or `/webview/index.js`. Those are cache-busted instead via `?v=<vendorVersion>` injected into `host.html`. Stale-script issues after a vendor bump come from the HTTP/browser cache, not the SW. To force a hard refresh while developing, clear via DevTools or `navigator.serviceWorker.getRegistrations()` + `caches.delete()`.

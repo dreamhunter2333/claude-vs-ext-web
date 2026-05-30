@@ -94,8 +94,12 @@
       if (sessionId && !msg.resume) {
         msg.resume = sessionId;
       }
-      // Override permissionMode from server config (default: bypassPermissions)
-      msg.permissionMode = config.permissionMode || 'bypassPermissions';
+      // Only override webview's permissionMode if server explicitly configured one.
+      // Empty config.permissionMode means "let server resolve from ~/.claude/settings.json"
+      // via the resolveDefault fallback chain in message-handler.ts:handleLaunch.
+      if (config.permissionMode) {
+        msg.permissionMode = config.permissionMode;
+      }
     }
 
     // Remap outbound channelId to server-side value

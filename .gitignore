@@ -3,3 +3,4 @@ dist/
 vendor/*
 !vendor/.gitkeep
 *.js.map
+.DS_Store

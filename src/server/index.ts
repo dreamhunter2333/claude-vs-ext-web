@@ -20,6 +20,18 @@ const wss = new WebSocketServer({ server, path: "/ws" });
 const sessionManager = new SessionManager();
 const messageHandler = new MessageHandler(sessionManager);
 
+// Vendor version drives cache-busting for client-side assets (shim.js) so a
+// vendor bump invalidates any service-worker-cached copy that targeted an
+// older protocol contract.
+const VENDOR_VERSION = (() => {
+  try {
+    const pkg = JSON.parse(readFileSync(join(config.extensionPath, "package.json"), "utf-8"));
+    return pkg.version || "unknown";
+  } catch {
+    return "unknown";
+  }
+})();
+
 app.use(express.json());
 
 // REST API
@@ -87,8 +99,11 @@ app.get("/chat", (req, res) => {
   const wsProto = req.headers["x-forwarded-proto"] === "https" || req.protocol === "https" ? "wss" : "ws";
   const wsHost = (req.headers["x-forwarded-host"] as string) || req.headers.host || "localhost:7860";
   html = html.replace("{{WS_URL}}", `${wsProto}://${wsHost}/ws`);
-  html = html.replace("{{PERMISSION_MODE}}", config.defaults.permissionMode || "bypassPermissions");
+  // Empty string here means "shim will not override permissionMode" — server
+  // resolves from config.json defaults / ~/.claude/settings.json on launch.
+  html = html.replace("{{PERMISSION_MODE}}", config.defaults.permissionMode || "");
   html = html.replaceAll("{{THEME_CLASS}}", themeClass);
+  html = html.replaceAll("{{ASSET_VERSION}}", encodeURIComponent(VENDOR_VERSION));
   // Inject session ID from query param into #root data attribute for resume
   const sessionParam = req.query.session as string;
   const rootDataAttrs = sessionParam ? `data-initial-session="${sessionParam.replace(/"/g, "&quot;")}"` : "";
@@ -127,5 +142,6 @@ wss.on("connection", (ws: WebSocket) => {
 });
 
 server.listen(config.port, "0.0.0.0", () => {
-  console.log(`\n  claude-vs-ext-web server running at http://localhost:${config.port}\n`);
+  console.log(`\n  claude-vs-ext-web server running at http://localhost:${config.port}`);
+  console.log(`  vendor: claude-code ${VENDOR_VERSION}\n`);
 });
