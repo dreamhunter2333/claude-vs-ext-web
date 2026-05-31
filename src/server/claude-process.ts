@@ -6,10 +6,12 @@ import { getConfig } from "./config.js";
 
 export interface ClaudeProcessOptions {
   cwd: string;
+  /** Empty string / undefined -> don't pass --model; let claude.exe read settings. */
   model?: string;
   permissionMode?: string;
   resume?: string;
-  thinkingLevel?: string;
+  /** "low" | "medium" | "high" | "xhigh"; empty -> let claude.exe read settings. */
+  effort?: string;
 }
 
 export class ClaudeProcess extends EventEmitter {
@@ -22,27 +24,31 @@ export class ClaudeProcess extends EventEmitter {
 
   spawn(options: ClaudeProcessOptions): void {
     const config = getConfig();
+    // Order and shape mirror vendor extension.js base args (line 156):
+    //   --output-format stream-json --verbose --input-format stream-json
+    //   --allow-dangerously-skip-permissions
+    //   --permission-prompt-tool stdio
+    //
+    // `-p` is intentionally omitted: vendor 2.1.153 infers non-interactive mode
+    // from `--input-format stream-json`, and passing `-p` alongside it causes
+    // the binary to read prompt-from-argv instead of stdin.
+    //
+    // Thinking budget is intentionally NOT set in spawn args. The server sends
+    // a `set_max_thinking_tokens` control_request immediately after `initialize`
+    // succeeds (see session-manager), mirroring vendor spawnClaude's
+    // maxThinkingTokens; later UI toggles re-send it.
     const args: string[] = [
-      "-p",
       "--output-format", "stream-json",
-      "--input-format", "stream-json",
       "--verbose",
+      "--input-format", "stream-json",
       "--allow-dangerously-skip-permissions",
       "--permission-prompt-tool", "stdio",
     ];
 
-    if (options.model) {
-      args.push("--model", options.model);
-    }
-    if (options.permissionMode) {
-      args.push("--permission-mode", options.permissionMode);
-    }
-    if (options.resume) {
-      args.push("--resume", options.resume);
-    }
-    if (options.thinkingLevel) {
-      args.push("--thinking", options.thinkingLevel);
-    }
+    if (options.model) args.push("--model", options.model);
+    if (options.permissionMode) args.push("--permission-mode", options.permissionMode);
+    if (options.effort) args.push("--effort", options.effort);
+    if (options.resume) args.push("--resume", options.resume);
 
     this.process = spawn(config.claudeBinaryPath, args, {
       cwd: options.cwd,
@@ -89,7 +95,6 @@ export class ClaudeProcess extends EventEmitter {
 
   interrupt(): void {
     if (!this.process || this._exited) return;
-    // Send a control_request with subtype "interrupt" via stdin (same as VSCode extension)
     this.writeStdin({
       type: "control_request",
       request_id: uuid(),

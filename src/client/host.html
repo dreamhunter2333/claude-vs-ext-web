@@ -168,8 +168,8 @@
       localStorage.setItem('web-cc-theme', newTheme);
     }
   </script>
-  <script src="/static/shim.js"></script>
-  <script src="/webview/index.js"></script>
+  <script src="/static/shim.js?v={{ASSET_VERSION}}"></script>
+  <script src="/webview/index.js?v={{ASSET_VERSION}}"></script>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js");

@@ -6,7 +6,9 @@
     "scanDepth": 1
   },
   "defaults": {
-    "permissionMode": "bypassPermissions",
-    "model": "claude-opus-4-6[1m]"
+    "permissionMode": "",
+    "model": "",
+    "thinkingLevel": "",
+    "effort": ""
   }
 }
